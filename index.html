@@ -101,6 +101,8 @@ let tasks=[],sel=null,edge=null,editing=null,fresh=false,undo=[],redo=[],zoom=1,
 const uid=()=>Math.random().toString(36).slice(2,9),get=id=>tasks.find(t=>t.id===id),clone=x=>JSON.parse(JSON.stringify(x));
 const kids=id=>tasks.filter(t=>t.after.includes(id)).map(t=>t.id);
 const isReady=t=>!t.done&&t.after.every(a=>get(a).done);
+// "#3" is the task numbered 3 on screen: undefined if s isn't a reference, null if there's no such task.
+const byNum=s=>/^#\d+$/.test(s)?get(order.flat()[s.slice(1)-1])??null:undefined;
 const find=(list,n)=>list.find(t=>t.name.toLowerCase()===n.toLowerCase());
 
 /* ---- graph ---- */
@@ -149,22 +151,25 @@ function say(m){msgOn=true;$('help').className='bad';$('help').textContent=m}
 function hint(){
   msgOn=false;$('help').className='';
   const last=q.value.split(/[<>→←,]/).pop().trim().toLowerCase();
+  const ref=byNum(last);if(ref!==undefined){$('help').innerHTML=ref?`<span><b>${esc(last)}</b> is ${esc(ref.name)}</span>`:`<span>There’s no task ${esc(last)}.</span>`;return}
   const m=last&&/[<>→←]/.test(q.value)||last.length>1?tasks.filter(t=>{const n=t.name.toLowerCase();return n&&n!==last&&n.includes(last)}).slice(0,3):[];
-  $('help').innerHTML=m.length?m.map(t=>`<button type="button" data-s="${esc(t.name)}">${esc(t.name)}</button>`).join('')+'<span>Tab takes the first</span>':'<span><b>A &gt; B</b> puts A first. <b>C &lt; A, B</b> makes C wait for both. Paste a list to add many.</span>'}
+  $('help').innerHTML=m.length?m.map(t=>`<button type="button" data-s="${esc(t.name)}">${esc(t.name)}</button>`).join('')+'<span>Tab takes the first</span>':'<span><b>A &gt; B</b> puts A first. <b>C &lt; A, B</b> makes C wait for both. <b>#3</b> is the task numbered 3. Paste a list to add many.</span>'}
 function complete(name){q.value=q.value.replace(/([<>→←,]\s*|^\s*)[^<>→←,]*$/,(_, s)=>s+name);q.focus();hint()}
 function enter(text){
-  const next=clone(tasks);let made=0,linked=0,last=null;
+  const next=clone(tasks);let made=0,linked=0,last=null,bad='';
   const count=l=>l.reduce((s,t)=>s+t.after.length,0);
-  const task=n=>{let t=find(next,n);if(!t){t={id:uid(),name:n,done:false,after:[]};next.push(t);made++}last=t.id;return t.id};
+  const task=n=>{const ref=byNum(n);if(ref===null){bad=bad||n;return}let t=ref?next.find(x=>x.id===ref.id):find(next,n);if(!t){t={id:uid(),name:n,done:false,after:[]};next.push(t);made++}last=t.id;return t.id};
   for(let line of text.split(/\r?\n/)){
     line=line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/,'').trim();if(!line)continue;
     const bits=line.split(/\s*(-+>|=+>|<-+|<=+|→|←|>|<)\s*/);
-    if(bits.length===1){task(line);continue}
+    if(bits.length===1){task(line);if(bad)break;continue}
     const groups=[];
     for(let i=0;i<bits.length;i+=2){const g=bits[i].split(',').map(s=>s.trim()).filter(Boolean);if(!g.length){say(`There’s no task on one side of the arrow in “${line}”.`);return false}groups.push(g.map(task))}
+    if(bad)break;
     for(let i=1;i<groups.length;i++){const fwd=/>|→/.test(bits[i*2-1]);
       for(const a of groups[i-1])for(const b of groups[i]){const err=fwd?link(next,a,b):link(next,b,a);if(err){say(err+' Nothing was added.');return false}}}
   }
+  if(bad){say(`There’s no task ${bad}. Nothing was added.`);return false}
   if(!last)return false;
   linked=count(next)-count(tasks);sel=edge=null;
   if(made||linked){mark();tasks=next;changed()}else{sel=last;render();say('That’s already in the graph.')}
