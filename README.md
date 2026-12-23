@@ -17,9 +17,15 @@ You can also paste a list, or drag the **+** on one task onto another. With a ta
 
 The list is grouped into steps, and tasks in the same step can be done in any order. Links that would create a loop are refused.
 
+## Make tasks from a story
+
+Press **From a story**, paste free-flowing text, and Claude finds the tasks and what each one waits for. They are added to your graph as one change, so Undo takes them all back.
+
+This needs your own [Claude API key](https://platform.claude.com/settings/keys), and the cost is billed to it. The page calls Anthropic directly with the official SDK, bundled in `lib/`. The key is kept only until you close the page, unless you choose to have the browser remember it. A remembered key is in local storage, which other pages on the same site can read.
+
 ## Where tasks are saved
 
-In your browser's local storage. They are never uploaded, and they don't sync between browsers or devices.
+In your browser's local storage. They don't sync between browsers or devices. Nothing is uploaded, except a story you choose to send to Anthropic.
 
 ## Run it
 
