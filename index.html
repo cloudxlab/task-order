@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Task order</title>
+<meta name="description" content="Type tasks with arrows, see the dependency graph, and get a topologically sorted to-do list.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111214,#f1f2f4);--mute:light-dark(#55585e,#a2a6ae);--card:light-dark(#fff,#26282c);--line:light-dark(#8b8f97,#6d727b);--soft:light-dark(#d3d5d9,#303338);--hot:#ff4f00;--panel:light-dark(#111214,#000)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Geist,system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) clamp(250px,30vw,380px)}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border:0;border-radius:6px;background:var(--soft);cursor:pointer;font-weight:500}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+h1,h2,p,ol{margin:0;padding:0}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{padding:16px 20px 12px;grid-column:1}
+.top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:32px;line-height:1.05;font-weight:500;letter-spacing:-.02em;margin-right:auto}
+#add{display:flex;gap:8px}
+#q{flex:1;height:52px;padding:0 16px;font-size:18px;border:2px solid var(--ink);border-radius:6px;background:var(--card)}
+#add button{background:var(--ink);color:var(--bg);min-height:52px;padding:0 22px}
+#help{min-height:44px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute);padding-top:6px}
+#help b{color:var(--ink);font-weight:500}
+#help button{font-size:14px;color:var(--ink)}
+#help.bad{color:var(--ink);font-weight:500}
+#help.bad::before{content:"";width:10px;height:10px;border-radius:5px;background:var(--hot);flex:none}
+</style>
+<header>
+  <div class="top"><h1>Task order</h1>
+    <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Shift+Z">Redo</button><button id="clear">Clear all</button></div>
+  <form id="add"><input id="q" autocomplete="off" aria-label="Add tasks" placeholder="Design &gt; Build, Docs &gt; Ship"><button>Add</button></form>
+  <div id="help" role="status"></div>
+</header>
+<style>
+main{position:relative;grid-column:1;border-top:1px solid var(--soft);display:grid;grid-template-rows:minmax(0,1fr) auto}
+#view{overflow:auto;display:flex;outline-offset:-3px}
+#wrap{margin:auto;flex:none;position:relative}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}
+#stage svg{position:absolute;inset:0;overflow:visible}
+path{fill:none}
+.e{stroke:var(--line);stroke-width:2}.e.met{stroke:var(--soft)}.e.on{stroke:var(--ink);stroke-width:3}.e.pick{stroke:var(--hot);stroke-width:4}
+.hit{stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer}
+#wire{stroke:var(--hot);stroke-width:3;stroke-dasharray:6 5}
+.n{position:absolute;width:160px;height:58px;border-radius:6px;background:var(--card);display:flex;align-items:center;gap:10px;padding:0 20px 0 12px;cursor:pointer;user-select:none;-webkit-user-select:none}
+.n i{font-style:normal;font-weight:600;font-size:18px;min-width:20px;text-align:right;font-variant-numeric:tabular-nums}
+.n span{font-size:15px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.n.ready{background:var(--hot);color:#111214}
+.n.done{background:var(--soft);color:var(--mute)}.n.done span{text-decoration:line-through}
+.n.far{opacity:.4}
+.n.sel{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink)}
+.n.drop{box-shadow:0 0 0 4px var(--hot)}
+.n input{width:100%;height:40px;font-size:16px;border:0;border-radius:4px;padding:0 6px;background:var(--card);color:var(--ink)}
+.h{position:absolute;right:-12px;top:17px;width:24px;height:24px;min-height:0;padding:0;border-radius:12px;background:var(--ink);color:var(--bg);font-size:18px;line-height:22px;cursor:crosshair;touch-action:none}
+.h::after{content:"";position:absolute;inset:-10px}
+#bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 20px;min-height:60px;font-size:14px;color:var(--mute);border-top:1px solid var(--soft)}
+#bar button{color:var(--ink)}#bar kbd{font:inherit;color:var(--mute);margin-left:6px}
+#ctx{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1}
+#blank{position:absolute;inset:0 0 60px;display:grid;place-content:center;text-align:center;pointer-events:none;padding:20px;color:var(--mute)}
+#blank b{font-size:22px;font-weight:500;color:var(--ink)}
+</style>
+<main>
+  <div id="view" tabindex="0" aria-label="Task graph"><div id="wrap"><div id="stage"></div></div></div>
+  <div id="blank"><div><b id="bt"></b><br><span id="bs"></span></div></div>
+  <div id="bar"><div id="ctx"></div><button id="zo" aria-label="Zoom out">−</button><button id="zf">Fit</button><button id="zi" aria-label="Zoom in">+</button></div>
+</main>
+<style>
+aside{grid-area:1/2/3/3;background:var(--panel);color:#fff;overflow:auto;padding:16px 20px 24px}
+aside .top{margin:0}
+h2{font-size:22px;font-weight:500;margin-right:auto}
+aside button{background:#2c2e33}
+#sum{font-size:15px;color:#b9bcc3;margin:4px 0 8px}
+#note{font-size:14px;color:#b9bcc3;margin-bottom:4px}
+#list h3{font-size:14px;font-weight:500;color:#b9bcc3;margin:18px 0 2px;padding-bottom:6px;border-bottom:1px solid #3a3d43}
+.r{display:grid;grid-template-columns:28px minmax(0,1fr) 44px;gap:8px;align-items:center;min-height:48px;border-bottom:1px solid #26282c;cursor:pointer}
+.r>b{font-weight:600;font-size:18px;font-variant-numeric:tabular-nums}
+.r div{overflow-wrap:anywhere;padding:6px 0;line-height:1.25}
+.r small{display:block;font-size:13px;color:#a2a6ae}
+.r.ready>b,.r.ready small{color:#ff7a3d}
+.r.done{color:#9a9ea6}.r.done span{text-decoration:line-through}
+.r.sel{background:#24262a}
+.r label{display:grid;place-items:center;height:44px;cursor:pointer}
+.r input{width:22px;height:22px;accent-color:#ff4f00;margin:0}
+@media(max-width:680px){html,body{height:auto}body{display:block}main{height:56vh;min-height:380px}header{padding-inline:16px}aside{padding-inline:16px;min-height:40vh}#add button{padding:0 16px}#bar{padding-inline:16px}#bar kbd{display:none}h1{font-size:26px}header .top button{padding:0 10px}#bar button{padding:0 11px}#ctx{flex-basis:100%}}
+</style>
+<aside aria-label="Sorted order">
+  <div class="top"><h2>Do them in this order</h2><button id="copy">Copy</button></div>
+  <p id="sum"></p><p id="note"></p><div id="list"></div>
+</aside>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const W=160,H=58,GX=46,P=28,view=$('view'),stage=$('stage'),q=$('q');
+// A task is {id,name,done,after:[ids of its prerequisites]}. The graph is always acyclic.
+let tasks=[],sel=null,edge=null,editing=null,fresh=false,undo=[],redo=[],zoom=1,sample=false,ready=false,pos={},order=[],msgOn=false;
+const uid=()=>Math.random().toString(36).slice(2,9),get=id=>tasks.find(t=>t.id===id),clone=x=>JSON.parse(JSON.stringify(x));
+const kids=id=>tasks.filter(t=>t.after.includes(id)).map(t=>t.id);
+const isReady=t=>!t.done&&t.after.every(a=>get(a).done);
+const find=(list,n)=>list.find(t=>t.name.toLowerCase()===n.toLowerCase());
+
+/* ---- graph ---- */
+function pathBetween(list,from,to){ // follows "comes before" links
+  const prev={[from]:null},st=[from];
+  while(st.length){const x=st.shift();if(x===to){const p=[];for(let c=x;c!=null;c=prev[c])p.unshift(c);return p}
+    for(const t of list)if(t.after.includes(x)&&!(t.id in prev)){prev[t.id]=x;st.push(t.id)}}
+  return null}
+function link(list,a,b){ // a before b; returns an error string or ''
+  const A=list.find(t=>t.id===a),B=list.find(t=>t.id===b);
+  if(a===b)return `“${A.name}” can’t depend on itself.`;
+  if(B.after.includes(a))return '';
+  const p=pathBetween(list,b,a);
+  if(p)return 'That would make a loop: '+[...p,b].map(i=>list.find(t=>t.id===i).name).join(' → ')+'.';
+  B.after.push(a);return ''}
+function levels(){ // Kahn's algorithm, one frontier at a time
+  const deg={},lev={};tasks.forEach(t=>deg[t.id]=t.after.length);
+  let f=tasks.filter(t=>!deg[t.id]).map(t=>t.id),l=0;
+  while(f.length){const nx=[];for(const id of f){lev[id]=l;for(const k of kids(id))if(!--deg[k])nx.push(k)}f=nx;l++}
+  return{lev,n:l}}
+function layout(){
+  const{lev,n}=levels(),L=Array.from({length:n},()=>[]),up={},dn={},routes=[];
+  const put=(id,l)=>{L[l].push(id);up[id]=[];dn[id]=[]},join=(a,b)=>{dn[a].push(b);up[b].push(a)};
+  tasks.forEach(t=>put(t.id,lev[t.id]));
+  tasks.forEach(t=>t.after.forEach(a=>{let c=a;const via=[];for(let l=lev[a]+1;l<lev[t.id];l++){const d=`~${a}~${t.id}~${l}`;put(d,l);join(c,d);via.push(d);c=d}join(c,t.id);routes.push({a,b:t.id,via})}));
+  const ix={};L.forEach(r=>r.forEach((id,i)=>ix[id]=i));
+  const mean=(a,m)=>a.reduce((s,x)=>s+m[x],0)/a.length;
+  for(let s=0;s<8;s++){const down=s%2===0,rows=down?L:[...L].reverse();
+    for(const r of rows){const key={};r.forEach(id=>{const nb=(down?up:dn)[id];key[id]=nb.length?mean(nb,ix):ix[id]});r.sort((a,b)=>key[a]-key[b]||ix[a]-ix[b]);r.forEach((id,i)=>ix[id]=i)}}
+  const y={},h=id=>id[0]==='~'?10:H,gap=(a,b)=>(h(a)+h(b))/2+20;
+  L.forEach(r=>{let c=0;r.forEach((id,i)=>{if(i)c+=gap(r[i-1],id);y[id]=c});r.forEach(id=>y[id]-=c/2)});
+  for(let s=0;s<10;s++)for(const r of s%2?[...L].reverse():L){
+    const want=r.map(id=>{const nb=[...up[id],...dn[id]];return nb.length?mean(nb,y):y[id]}),got=[];
+    r.forEach((id,i)=>got.push(i?Math.max(want[i],got[i-1]+gap(r[i-1],id)):want[i]));
+    const off=want.reduce((t,w,i)=>t+w-got[i],0)/r.length;r.forEach((id,i)=>y[id]=got[i]+off)}
+  const all=Object.keys(y),lo=Math.min(...all.map(i=>y[i]-h(i)/2)),hi=Math.max(...all.map(i=>y[i]+h(i)/2));
+  pos={};L.forEach((r,l)=>r.forEach(id=>pos[id]={x:P+l*(W+GX),y:y[id]-lo+P}));
+  order=L.map(r=>r.filter(id=>id[0]!=='~'));
+  return{routes,w:P*2+n*(W+GX)-GX+12,h:hi-lo+P*2}}
+
+/* ---- changes ---- */
+function mark(){undo.push(JSON.stringify(tasks));if(undo.length>200)undo.shift();redo=[]}
+function changed(){sample=false;render();save()}
+function step(from,to){if(!from.length||editing)return;to.push(JSON.stringify(tasks));tasks=JSON.parse(from.pop());sel=edge=null;changed()}
+function say(m){msgOn=true;$('help').className='bad';$('help').textContent=m}
+function hint(){
+  msgOn=false;$('help').className='';
+  const last=q.value.split(/[<>→←,]/).pop().trim().toLowerCase();
+  const m=last&&/[<>→←]/.test(q.value)||last.length>1?tasks.filter(t=>{const n=t.name.toLowerCase();return n&&n!==last&&n.includes(last)}).slice(0,3):[];
+  $('help').innerHTML=m.length?m.map(t=>`<button type="button" data-s="${esc(t.name)}">${esc(t.name)}</button>`).join('')+'<span>Tab takes the first</span>':'<span><b>A &gt; B</b> puts A first. <b>C &lt; A, B</b> makes C wait for both. Paste a list to add many.</span>'}
+function complete(name){q.value=q.value.replace(/([<>→←,]\s*|^\s*)[^<>→←,]*$/,(_, s)=>s+name);q.focus();hint()}
+function enter(text){
+  const next=clone(tasks);let made=0,linked=0,last=null;
+  const count=l=>l.reduce((s,t)=>s+t.after.length,0);
+  const task=n=>{let t=find(next,n);if(!t){t={id:uid(),name:n,done:false,after:[]};next.push(t);made++}last=t.id;return t.id};
+  for(let line of text.split(/\r?\n/)){
+    line=line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/,'').trim();if(!line)continue;
+    const bits=line.split(/\s*(-+>|=+>|<-+|<=+|→|←|>|<)\s*/);
+    if(bits.length===1){task(line);continue}
+    const groups=[];
+    for(let i=0;i<bits.length;i+=2){const g=bits[i].split(',').map(s=>s.trim()).filter(Boolean);if(!g.length){say(`There’s no task on one side of the arrow in “${line}”.`);return false}groups.push(g.map(task))}
+    for(let i=1;i<groups.length;i++){const fwd=/>|→/.test(bits[i*2-1]);
+      for(const a of groups[i-1])for(const b of groups[i]){const err=fwd?link(next,a,b):link(next,b,a);if(err){say(err+' Nothing was added.');return false}}}
+  }
+  if(!last)return false;
+  linked=count(next)-count(tasks);sel=edge=null;
+  if(made||linked){mark();tasks=next;changed()}else{sel=last;render();say('That’s already in the graph.')}
+  reveal(last);return true}
+function create(after){if(!ready||editing)return;mark();const t={id:uid(),name:'',done:false,after:[...after]};tasks.push(t);sel=t.id;edge=null;editing=t.id;fresh=true;render()}
+function rename(id){if(!id||editing)return;sel=id;edge=null;editing=id;fresh=false;render()}
+function commit(ok){
+  if(!editing)return;const t=get(editing),v=$('ed').value.trim(),was=fresh;editing=null;fresh=false;
+  if(was){if(ok&&v){t.name=v;changed();return t.id}tasks=JSON.parse(undo.pop());sel=null;render();return}
+  if(ok&&v&&v!==t.name){mark();t.name=v;changed()}else render();return t.id}
+function remove(){
+  if(edge){mark();const[a,b]=edge,t=get(b);t.after=t.after.filter(x=>x!==a);edge=null;changed()}
+  else if(sel){mark();tasks=tasks.filter(t=>t.id!==sel);tasks.forEach(t=>t.after=t.after.filter(x=>x!==sel));sel=null;changed()}}
+function toggle(id){const t=get(id);if(!t)return;mark();t.done=!t.done;changed()}
+function connect(a,b){const next=clone(tasks),err=link(next,a,b);if(err){render();return say(err)}
+  if(JSON.stringify(next)!==JSON.stringify(tasks)){mark();tasks=next;changed();if(msgOn)hint()}else render()}
+
+/* ---- drawing ---- */
+function curve(r){const p=pos[r.a];let d=`M${p.x+W} ${p.y}`,x=p.x+W,y=p.y;
+  const to=(X,Y)=>{const m=(x+X)/2;d+=`C${m} ${y} ${m} ${Y} ${X} ${Y}`;x=X;y=Y};
+  r.via.forEach(v=>{to(pos[v].x,pos[v].y);x+=W;d+=`H${x}`});to(pos[r.b].x-3,pos[r.b].y);
+  return d+`M${x-8} ${y-6}L${x} ${y}L${x-8} ${y+6}`}
+function family(id){const s=new Set([id]);const go=(x,f)=>f(x).forEach(k=>{if(!s.has(k)){s.add(k);go(k,f)}});
+  go(id,x=>get(x).after);const u=new Set(s);const d=new Set([id]);const st=[id];while(st.length)for(const k of kids(st.pop()))if(!d.has(k)){d.add(k);st.push(k)}
+  d.forEach(x=>u.add(x));return u}
+function size(){const w=+stage.dataset.w,h=+stage.dataset.h;$('wrap').style.cssText=`width:${w*zoom}px;height:${h*zoom}px`;stage.style.cssText=`width:${w}px;height:${h}px;transform:scale(${zoom})`}
+function render(){
+  if(sel&&!get(sel))sel=null;
+  const g=tasks.length?layout():{routes:[],w:0,h:0};if(!tasks.length){order=[];pos={}}
+  const num={};order.flat().forEach((id,i)=>num[id]=i+1);
+  const fam=sel&&!editing?family(sel):null,cls=t=>(t.done?' done':isReady(t)?' ready':'')+(t.id===sel?' sel':'');
+  stage.dataset.w=g.w;stage.dataset.h=g.h;
+  stage.innerHTML='<svg>'+g.routes.map(r=>{const d=curve(r);return `<path class="e${get(r.a).done?' met':''}${r.a===sel||r.b===sel?' on':''}${edge&&edge[0]===r.a&&edge[1]===r.b?' pick':''}" d="${d}"/><path class="hit" data-a="${esc(r.a)}" data-b="${esc(r.b)}" d="${d}"/>`}).join('')+'<path id="wire"/></svg>'
+    +tasks.map(t=>`<div class="n${cls(t)}${fam&&!fam.has(t.id)?' far':''}" data-id="${esc(t.id)}" style="left:${pos[t.id].x}px;top:${pos[t.id].y-H/2}px">${editing===t.id?`<input id="ed" aria-label="Task name" value="${esc(t.name)}">`:`<i>${num[t.id]}</i><span>${esc(t.name)}</span><button class="h" tabindex="-1" aria-label="Link from ${esc(t.name)}">+</button>`}</div>`).join('');
+  size();
+  $('blank').hidden=!!tasks.length;
+  if(ready){$('bt').textContent='No tasks yet';$('bs').textContent='Type above, or double-click here.'}
+  $('list').innerHTML=order.map((r,i)=>`<h3>Step ${i+1}${r.length>1?`, ${r.length} tasks in any order`:''}</h3>`+r.map(id=>{const t=get(id),w=t.after.filter(a=>!get(a).done).map(a=>get(a).name);
+    return `<div class="r${cls(t)}" data-id="${esc(id)}"><b>${num[id]}</b><div><span>${esc(t.name||'New task')}</span>${t.done?'':`<small>${w.length?'Waits for '+esc(w.join(', ')):'Ready now'}</small>`}</div><label><input type="checkbox" id="c-${esc(id)}" aria-label="Done: ${esc(t.name)}"${t.done?' checked':''}></label></div>`}).join('')).join('');
+  const rd=tasks.filter(isReady).length,dn=tasks.filter(t=>t.done).length;
+  $('sum').textContent=tasks.length?`${dn} of ${tasks.length} done, ${rd} ready now`:'Your sorted list appears here.';
+  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('clear').disabled=$('copy').disabled=!tasks.length;
+  $('clear').textContent=sample?'Clear sample':'Clear all';
+  $('ctx').innerHTML=edge?`<button data-do="del">Remove link<kbd>Del</kbd></button>`:sel?`<button data-do="next">Add next<kbd>Tab</kbd></button><button data-do="sib">Add beside<kbd>Enter</kbd></button><button data-do="done">${get(sel).done?'Not done':'Done'}<kbd>Space</kbd></button><button data-do="ren">Rename<kbd>F2</kbd></button><button data-do="del">Delete<kbd>Del</kbd></button>`:'<span>Drag + from one task to another to link them. Click a task or link to change it.</span>';
+  status();
+  if(editing){const e=$('ed');e.focus({preventScroll:true});e.select();e.onblur=()=>commit(true);reveal(editing)}}
+function reveal(id){const p=pos[id];if(!p)return;const r=[p.x*zoom-30,(p.y-H/2)*zoom-30,(p.x+W)*zoom+40,(p.y+H/2)*zoom+30];
+  if(r[0]<view.scrollLeft)view.scrollLeft=r[0];else if(r[2]>view.scrollLeft+view.clientWidth)view.scrollLeft=r[2]-view.clientWidth;
+  if(r[1]<view.scrollTop)view.scrollTop=r[1];else if(r[3]>view.scrollTop+view.clientHeight)view.scrollTop=r[3]-view.clientHeight}
+const setZoom=z=>{zoom=Math.min(1.5,Math.max(.3,z));size()};
+const fit=lo=>{if(tasks.length)setZoom(Math.max(lo,Math.min(1,view.clientWidth/stage.dataset.w,view.clientHeight/stage.dataset.h)))};
+$('zi').onclick=()=>setZoom(zoom*1.2);$('zo').onclick=()=>setZoom(zoom/1.2);$('zf').onclick=()=>fit(.3);
+
+/* ---- input ---- */
+$('add').onsubmit=e=>{e.preventDefault();if(ready&&q.value.trim()&&enter(q.value)){q.value='';if(!msgOn)hint()}};
+q.oninput=hint;
+q.onkeydown=e=>{const b=$('help').querySelector('button');if(e.key==='Tab'&&!e.shiftKey&&b){e.preventDefault();complete(b.dataset.s)}};
+q.onpaste=e=>{const t=e.clipboardData.getData('text');if(ready&&/\n/.test(t.trim())){e.preventDefault();if(enter(t)){q.value='';if(!msgOn)hint()}}};
+$('help').onclick=e=>{const b=e.target.closest('button');if(b)complete(b.dataset.s)};
+$('undo').onclick=()=>step(undo,redo);$('redo').onclick=()=>step(redo,undo);
+$('clear').onclick=()=>{mark();tasks=[];sel=edge=null;changed();q.focus()};
+$('copy').onclick=async()=>{const s=order.flat().map((id,i)=>`${i+1}. ${get(id).name}${get(id).done?' (done)':''}`).join('\n');
+  try{await navigator.clipboard.writeText(s);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy blocked'}setTimeout(()=>$('copy').textContent='Copy',1500)};
+const acts={next:()=>create([sel]),sib:()=>create(get(sel).after),done:()=>toggle(sel),ren:()=>rename(sel),del:remove};
+$('ctx').onclick=e=>{const b=e.target.closest('button');if(b){acts[b.dataset.do]();if(!editing)view.focus({preventScroll:true})}};
+$('list').onclick=e=>{const r=e.target.closest('.r');if(!r)return;if(e.target.closest('label')){if(e.target.matches('input')){const id=r.dataset.id;toggle(id);$('c-'+id)?.focus({preventScroll:true})}return}sel=r.dataset.id;edge=null;render();reveal(sel)};
+let drag=null,skip=false;
+view.addEventListener('click',e=>{
+  if(skip){skip=false;return}if(e.target.id==='ed')return;
+  const n=e.target.closest('.n'),h=e.target.closest('.hit');
+  if(e.target.closest('.h'))return;
+  if(e.detail===2){if(n)return rename(n.dataset.id);if(!h)return create([])}
+  sel=n?n.dataset.id:null;edge=h?[h.dataset.a,h.dataset.b]:null;render()});
+const nodeAt=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest?.('.n');
+stage.addEventListener('pointerdown',e=>{const h=e.target.closest('.h');if(!h||e.button)return;e.preventDefault();drag={id:h.parentNode.dataset.id,x:e.clientX,y:e.clientY,moved:false}});
+addEventListener('pointermove',e=>{if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>6)drag.moved=true;if(!drag.moved)return;
+  const b=stage.getBoundingClientRect(),x=(e.clientX-b.left)/zoom,y=(e.clientY-b.top)/zoom,p=pos[drag.id],m=(p.x+W+x)/2;
+  $('wire').setAttribute('d',`M${p.x+W} ${p.y}C${m} ${p.y} ${m} ${y} ${x} ${y}`);
+  const o=nodeAt(e);stage.querySelectorAll('.n').forEach(n=>n.classList.toggle('drop',n===o&&n.dataset.id!==drag.id))});
+addEventListener('pointerup',e=>{if(!drag)return;const d=drag;drag=null;skip=true;setTimeout(()=>skip=false,0);
+  const o=nodeAt(e),inside=document.elementFromPoint(e.clientX,e.clientY)?.closest?.('#view');
+  if(!d.moved||(!o&&inside))setTimeout(()=>create([d.id]),0);else if(o&&o.dataset.id!==d.id)connect(d.id,o.dataset.id);else render()});
+addEventListener('pointercancel',()=>{if(drag){drag=null;render()}});
+stage.addEventListener('keydown',e=>{if(e.target.id!=='ed')return;e.stopPropagation();
+  if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();const id=commit(true);view.focus({preventScroll:true});if(e.key==='Tab'&&id)create([id])}
+  else if(e.key==='Escape'){commit(false);view.focus({preventScroll:true})}});
+view.addEventListener('keydown',e=>{if(e.target!==view||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key;
+  if(k==='Delete'||k==='Backspace'){e.preventDefault();return remove()}
+  if(k==='Escape'){sel=edge=null;return render()}
+  if(!sel){if(k==='Enter'){e.preventDefault();create([])}else if(k.startsWith('Arrow')&&tasks.length&&!edge){e.preventDefault();sel=order[0][0];render();reveal(sel)}return}
+  if(k==='Tab'&&!e.shiftKey){e.preventDefault();acts.next()}
+  else if(k==='Enter'){e.preventDefault();acts.sib()}
+  else if(k===' '){e.preventDefault();acts.done()}
+  else if(k==='F2'){e.preventDefault();acts.ren()}
+  else if(k.startsWith('Arrow')){e.preventDefault();const l=order.findIndex(r=>r.includes(sel)),r=order[l],i=r.indexOf(sel);
+    const near=c=>c&&[...c].sort((a,b)=>Math.abs(pos[a].y-pos[sel].y)-Math.abs(pos[b].y-pos[sel].y))[0];
+    const t=k==='ArrowUp'?r[i-1]:k==='ArrowDown'?r[i+1]:k==='ArrowLeft'?near(get(sel).after.length?get(sel).after:null):near(kids(sel).length?kids(sel):null);
+    if(t){sel=t;render();reveal(t)}}});
+addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||(e.target===q&&q.value)||editing)return;const k=e.key.toLowerCase();
+  if(k==='z'){e.preventDefault();e.shiftKey?step(redo,undo):step(undo,redo)}else if(k==='y'){e.preventDefault();step(redo,undo)}});
+
+/* ---- saving: this browser's localStorage ---- */
+const KEY='task-order';let failed=false;
+const pack=()=>tasks.map(t=>({id:t.id,name:t.name,done:t.done,after:[...t.after]}));
+function status(){$('note').textContent=sample?'This is a sample plan. Clear it to start your own.':failed?'This browser isn’t letting the page save. Changes last until you close it.':''}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(pack()));failed=false}catch{failed=true}status()}
+function load(){try{const v=JSON.parse(localStorage.getItem(KEY));return Array.isArray(v)?read(v):null}catch{return null}}
+function read(raw){const ids=new Set(),out=[];for(const t of Array.isArray(raw)?raw:[])if(t&&typeof t.id==='string'&&!ids.has(t.id)){ids.add(t.id);out.push({id:t.id,name:String(t.name??''),done:!!t.done,after:[]})}
+  for(const t of raw||[])for(const a of Array.isArray(t?.after)?t.after:[])if(ids.has(a)&&ids.has(t.id))link(out,a,t.id);return out}
+function demo(){const T=(id,name,after=[],done=false)=>({id,name,after,done});sample=true;
+  return[T('s1','Write the spec',[],true),T('s2','Design screens',['s1'],true),T('s3','Set up database',['s1']),T('s4','Build API',['s3']),T('s5','Build interface',['s2']),T('s6','Connect the two',['s4','s5']),T('s7','Write help pages',['s2']),T('s8','Test with users',['s6']),T('s9','Launch',['s7','s8'])]}
+function open(list){ready=true;tasks=list;undo=[];redo=[];sel=edge=null;render();fit(.8)}
+hint();open(load()??demo());
+addEventListener('storage',e=>{if(e.key===KEY&&!editing){const v=load();if(v){sample=false;open(v)}}}); // another tab changed it
+}
+</script>
+</body></html>
