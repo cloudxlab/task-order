@@ -33,7 +33,7 @@ h1{font-size:32px;line-height:1.05;font-weight:500;letter-spacing:-.02em;margin-
 </style>
 <header>
   <div class="top"><h1>Task order</h1>
-    <button id="tell">From a story</button><button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Shift+Z">Redo</button><button id="clear">Clear all</button></div>
+    <button id="tell">From a story</button><button id="fmt">Format for AI</button><button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Shift+Z">Redo</button><button id="clear">Clear all</button></div>
   <form id="add"><input id="q" autocomplete="off" aria-label="Add tasks" placeholder="Design &gt; Build, Docs &gt; Ship"><button>Add</button></form>
   <div id="help" role="status"></div>
 </header>
@@ -97,7 +97,8 @@ dialog{width:min(720px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh
 dialog::backdrop{background:#000a}
 dialog h2{margin-bottom:12px}
 dialog label{display:block;font-weight:500}
-#story{display:block;width:100%;height:clamp(130px,100dvh - 500px,400px);margin:6px 0 14px;padding:12px;font:inherit;color:inherit;border:2px solid var(--ink);border-radius:6px;background:var(--card);resize:vertical}
+#story,#doc{display:block;width:100%;height:clamp(130px,100dvh - 500px,400px);margin:6px 0 14px;padding:12px;font:inherit;color:inherit;border:2px solid var(--ink);border-radius:6px;background:var(--card);resize:vertical}
+#doc{height:clamp(160px,100dvh - 300px,560px);margin-top:12px;font-size:14px}
 #key{display:block;width:100%;height:44px;margin:6px 0 4px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
 dialog .keep{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:400}
 .who{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;border:0;margin:0 0 6px;padding:0}.who legend{float:left;margin-right:20px;font-weight:500}dialog .who label{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:400}
@@ -105,7 +106,7 @@ dialog .keep{display:flex;align-items:center;gap:10px;min-height:44px;font-weigh
 dialog p{font-size:14px;color:var(--mute)}dialog a{color:var(--ink)}
 #prog{min-height:44px;display:flex;align-items:center;font-size:15px;color:var(--ink);padding:6px 0}
 .acts{display:flex;gap:8px;justify-content:flex-end}
-#make{background:var(--ink);color:var(--bg)}
+#make,#dcopy{background:var(--ink);color:var(--bg)}
 </style>
 <dialog id="dlg" aria-labelledby="dt"><form id="sf">
   <h2 id="dt">Make tasks from a story</h2>
@@ -119,6 +120,55 @@ dialog p{font-size:14px;color:var(--mute)}dialog a{color:var(--ink)}
   <div id="prog" role="status"></div>
   <div class="acts"><button type="button" id="stop">Cancel</button><button id="make">Create tasks</button></div>
 </form></dialog>
+<dialog id="fdlg" aria-labelledby="ft">
+  <h2 id="ft">Plan with any AI agent</h2>
+  <p>Copy this into ChatGPT, Claude or another agent and describe your work. Then paste its answer into the box at the top of this page. It’s added to the tasks already there, so clear them first if you want only the new plan.</p>
+  <textarea id="doc" readonly spellcheck="false" aria-label="Format instructions for an AI agent">Write a plan as text for the Task order app (https://cloudxlab.github.io/task-order/). The app reads a plan in the format below, draws the dependency graph and sorts the tasks. Turn the work I describe into this format. If I haven't described any work yet, ask me for it.
+
+FORMAT
+The plan is plain text, with one statement per line. Each line is one of these:
+
+Task name
+    A task with no links.
+A &gt; B
+    A must be finished before B can start.
+A &gt; B &gt; C
+    A chain: A, then B, then C.
+A &gt; B, C
+    B and C both wait for A. They don't wait for each other.
+A, B &gt; C
+    C waits for both A and B.
+C &lt; A, B
+    The same as A, B &gt; C, written the other way round.
+
+RULES
+1. A task is identified by its name. To mention a task again, repeat its name with exactly the same wording. Capital letters don't matter. A different wording makes a new task.
+2. A task is created the first time its name appears, so there is no need to list the tasks separately.
+3. Never use a comma, &lt; or &gt; inside a task name. They separate tasks. Write "Buy tables and chairs", not "Buy tables, chairs".
+4. Don't start a task name with a bullet or a number such as "1.", and don't use # numbers in place of names.
+5. Never create a loop, such as A &gt; B on one line and B &gt; A on another. One loop makes the app reject the whole plan.
+6. There is no way to write headings, comments, dates, owners or finished status. Any such line would become a task. Leave out work that is already finished.
+
+MAKING A GOOD PLAN
+- Name each task as a short action of about two to six words, such as "Sign the lease".
+- Link two tasks only when one really can't start until the other is finished. Tasks that could be done in either order stay unlinked.
+- Write direct links only. If A &gt; B and B &gt; C are there, don't add A &gt; C.
+- Include every task, even one with no links.
+- Don't invent work that my description gives no reason for.
+
+EXAMPLE
+Description: We're opening a café. We need the lease signed before the wiring, and the kitchen goes in after the wiring. Once the lease is signed we can also apply for the food licence. We can open when the kitchen is in, the licence has come through and staff are hired. We should set up an Instagram page too.
+
+Plan:
+Sign the lease &gt; Do the wiring &gt; Install the kitchen
+Sign the lease &gt; Get the food licence
+Install the kitchen, Get the food licence, Hire staff &gt; Open the café
+Set up the Instagram page
+
+YOUR REPLY
+Before replying, check that every repeated name matches exactly, no name contains a comma, and there are no loops. Then reply with the plan alone in one code block, with nothing before or after it.</textarea>
+  <div class="acts"><button id="dclose">Close</button><button id="dcopy">Copy instructions</button></div>
+</dialog>
 <script>
 {
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -183,10 +233,11 @@ function hint(){
   $('help').innerHTML=m.length?m.map(t=>`<button type="button" data-s="${esc(t.name)}">${esc(t.name)}</button>`).join('')+'<span>Tab takes the first</span>':'<span><b>A &gt; B</b> puts A first. <b>C &lt; A, B</b> makes C wait for both. <b>#3</b> is the task numbered 3. Paste a list to add many.</span>'}
 function complete(name){q.value=q.value.replace(/([<>→←,]\s*|^\s*)[^<>→←,]*$/,(_, s)=>s+name);q.focus();hint()}
 function enter(text){
-  const next=clone(tasks);let made=0,linked=0,last=null,bad='';
+  msgOn=false;const next=clone(tasks);let made=0,linked=0,last=null,bad='';
   const count=l=>l.reduce((s,t)=>s+t.after.length,0);
   const task=n=>{const ref=byNum(n);if(ref===null){bad=bad||n;return}let t=ref?next.find(x=>x.id===ref.id):find(next,n);if(!t){t={id:uid(),name:n,done:false,after:[]};next.push(t);made++}last=t.id;return t.id};
   for(let line of text.split(/\r?\n/)){
+    if(/^\s*```/.test(line))continue; // an AI's code block, copied with its fences
     line=line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/,'').trim();if(!line)continue;
     const bits=line.split(/\s*(-+>|=+>|<-+|<=+|→|←|>|<)\s*/);
     if(bits.length===1){task(line);if(bad)break;continue}
@@ -295,7 +346,7 @@ view.addEventListener('keydown',e=>{if(e.target!==view||e.ctrlKey||e.metaKey||e.
     const near=c=>c&&[...c].sort((a,b)=>Math.abs(pos[a].y-pos[sel].y)-Math.abs(pos[b].y-pos[sel].y))[0];
     const t=k==='ArrowUp'?r[i-1]:k==='ArrowDown'?r[i+1]:k==='ArrowLeft'?near(get(sel).after.length?get(sel).after:null):near(kids(sel).length?kids(sel):null);
     if(t){sel=t;render();reveal(t)}}});
-addEventListener('keydown',e=>{if(dlg.open||!(e.ctrlKey||e.metaKey)||(e.target===q&&q.value)||editing)return;const k=e.key.toLowerCase();
+addEventListener('keydown',e=>{if(dlg.open||$('fdlg').open||!(e.ctrlKey||e.metaKey)||(e.target===q&&q.value)||editing)return;const k=e.key.toLowerCase();
   if(k==='z'){e.preventDefault();e.shiftKey?step(redo,undo):step(undo,redo)}else if(k==='y'){e.preventDefault();step(redo,undo)}});
 
 /* ---- saving: this browser's localStorage ---- */
@@ -423,6 +474,11 @@ $('sf').onsubmit=async e=>{e.preventDefault();
     if($('keep').checked)try{localStorage.setItem(WHO[who].store,key)}catch{}
     $('story').value='';shut();msgOn=true;$('help').className='';$('help').textContent=msg;
   }catch(x){if(mine===run){busy(false);p.textContent=x.message}}};
+
+/* ---- the text format, for any AI agent ---- */
+$('fmt').onclick=()=>{if(editing)commit(true);$('fdlg').showModal();$('doc').scrollTop=0;$('dcopy').focus()};
+$('dclose').onclick=()=>$('fdlg').close();
+$('dcopy').onclick=async()=>{const b=$('dcopy');try{await navigator.clipboard.writeText($('doc').value);b.textContent='Copied'}catch{$('doc').focus();$('doc').select();b.textContent='Selected, now copy it'}setTimeout(()=>b.textContent='Copy instructions',2000)};
 
 hint();open(load()??demo());
 addEventListener('storage',e=>{if(e.key===KEY&&!editing){const v=load();if(v){sample=false;open(v)}}}); // another tab changed it

@@ -23,6 +23,10 @@ Press **From a story**, paste free-flowing text, and Claude or OpenAI finds the 
 
 This needs your own API key from [Claude](https://platform.claude.com/settings/keys) or [OpenAI](https://platform.openai.com/api-keys), and the cost is billed to it. The page calls the provider you pick directly: Anthropic through its official SDK, bundled in `lib/`, and OpenAI through its Responses API. The models are `claude-opus-5-6` and `gpt-6.2-sol`, set in `index.html`. The key is kept only until you close the page, unless you choose to have the browser remember it. A remembered key is in local storage, which other pages on the same site can read.
 
+## Make tasks with any AI agent
+
+Press **Format for AI** to copy a full description of the text format. Give it to ChatGPT, Claude or another agent with a description of your work, then paste the answer into the box at the top of the page. No API key is needed. The description lives in `index.html`, so update it there if the format changes.
+
 ## Where tasks are saved
 
 In your browser's local storage. They don't sync between browsers or devices. Nothing is uploaded, except a story you choose to send to Anthropic or OpenAI.
