@@ -45,6 +45,7 @@ main{position:relative;grid-column:1;border-top:1px solid var(--soft);display:gr
 #stage svg{position:absolute;inset:0;overflow:visible}
 path{fill:none}
 .e{stroke:var(--line);stroke-width:2}.e.met{stroke:var(--soft)}.e.on{stroke:var(--ink);stroke-width:3}.e.pick{stroke:var(--hot);stroke-width:4}
+.e.dim{opacity:.25}.e.extra{stroke-dasharray:3 6}
 .hit{stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer}
 #wire{stroke:var(--hot);stroke-width:3;stroke-dasharray:6 5}
 .n{position:absolute;width:160px;height:58px;border-radius:6px;background:var(--card);display:flex;align-items:center;gap:10px;padding:0 20px 0 12px;cursor:pointer;user-select:none;-webkit-user-select:none}
@@ -172,7 +173,7 @@ Before replying, check that every repeated name matches exactly, no name contain
 <script>
 {
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const W=160,H=58,GX=46,P=28,view=$('view'),stage=$('stage'),q=$('q');
+const W=160,H=58,P=28,view=$('view'),stage=$('stage'),q=$('q');
 // A task is {id,name,done,after:[ids of its prerequisites]}. The graph is always acyclic.
 let tasks=[],sel=null,edge=null,editing=null,fresh=false,undo=[],redo=[],zoom=1,sample=false,ready=false,pos={},order=[],msgOn=false;
 const uid=()=>Math.random().toString(36).slice(2,9),get=id=>tasks.find(t=>t.id===id),clone=x=>JSON.parse(JSON.stringify(x));
@@ -200,25 +201,77 @@ function levels(){ // Kahn's algorithm, one frontier at a time
   let f=tasks.filter(t=>!deg[t.id]).map(t=>t.id),l=0;
   while(f.length){const nx=[];for(const id of f){lev[id]=l;for(const k of kids(id))if(!--deg[k])nx.push(k)}f=nx;l++}
   return{lev,n:l}}
-function layout(){
-  const{lev,n}=levels(),L=Array.from({length:n},()=>[]),up={},dn={},routes=[];
-  const put=(id,l)=>{L[l].push(id);up[id]=[];dn[id]=[]},join=(a,b)=>{dn[a].push(b);up[b].push(a)};
-  tasks.forEach(t=>put(t.id,lev[t.id]));
-  tasks.forEach(t=>t.after.forEach(a=>{let c=a;const via=[];for(let l=lev[a]+1;l<lev[t.id];l++){const d=`~${a}~${t.id}~${l}`;put(d,l);join(c,d);via.push(d);c=d}join(c,t.id);routes.push({a,b:t.id,via})}));
-  const ix={};L.forEach(r=>r.forEach((id,i)=>ix[id]=i));
-  const mean=(a,m)=>a.reduce((s,x)=>s+m[x],0)/a.length;
-  for(let s=0;s<8;s++){const down=s%2===0,rows=down?L:[...L].reverse();
-    for(const r of rows){const key={};r.forEach(id=>{const nb=(down?up:dn)[id];key[id]=nb.length?mean(nb,ix):ix[id]});r.sort((a,b)=>key[a]-key[b]||ix[a]-ix[b]);r.forEach((id,i)=>ix[id]=i)}}
-  const y={},h=id=>id[0]==='~'?10:H,gap=(a,b)=>(h(a)+h(b))/2+20;
+let memo={key:null};
+function layout(){ // done and selection don't move anything, so the result is kept until tasks or links change
+  const key=JSON.stringify(tasks.map(t=>[t.id,t.after]));
+  if(key!==memo.key){memo=arrange();memo.key=key}
+  ({pos,order}=memo);return memo}
+function arrange(){
+  const{lev,n}=levels(),seq=[...tasks].sort((a,b)=>lev[a.id]-lev[b.id]),above={},need={},out={},extra=[],pos={},routes=[];
+  // A link that a longer path already covers (A > C beside A > B > C) isn't drawn unless you select one of its ends.
+  for(const t of seq){const s=above[t.id]=new Set();out[t.id]=[];t.after.forEach(a=>{s.add(a);above[a].forEach(x=>s.add(x))});
+    need[t.id]=t.after.filter(a=>{const far=t.after.some(b=>above[b].has(a));if(far)extra.push({a,b:t.id});return!far});need[t.id].forEach(a=>out[a].push(t.id))}
+  // Columns: a task that waits for nothing sits just before the first task that needs it.
+  const col={...lev};for(const t of seq)if(!need[t.id].length&&out[t.id].length)col[t.id]=Math.min(...out[t.id].map(k=>lev[k]))-1;
+  // Plans that share no links are laid out separately and stacked, the biggest first.
+  const seen=new Set(),parts=[],alone=[];
+  for(const t of seq){if(seen.has(t.id))continue;const p=[t.id];seen.add(t.id);for(const x of p)for(const y of[...need[x],...out[x]])if(!seen.has(y)){seen.add(y);p.push(y)}p.length>1?parts.push(p):alone.push(t.id)}
+  parts.sort((a,b)=>b.length-a.length);
+  let top=P,wide=0;
+  for(const part of parts){
+    const L=[],up={},dn={};
+    const put=(id,l)=>{(L[l]??=[]).push(id);up[id]=[];dn[id]=[]},join=(a,b)=>{if(!dn[a].includes(b)){dn[a].push(b);up[b].push(a)}};
+    part.forEach(id=>put(id,col[id]));
+    // Links leaving the same task share one line until they have to part.
+    for(const b of part)for(const a of need[b]){let c=a;const via=[];for(let l=col[a]+1;l<col[b];l++){const d=`~${a}~${l}`;if(!up[d])put(d,l);join(c,d);via.push(d);c=d}join(c,b);routes.push({a,b,via})}
+    L.splice(0,L.length,...untangle(L,up,dn));
+    const y=settle(L,up,dn),half=id=>id[0]==='~'?6:H/2;
+    let lo=Infinity,hi=-Infinity;for(const id in y){lo=Math.min(lo,y[id]-half(id));hi=Math.max(hi,y[id]+half(id))}
+    let x=P;L.forEach((r,l)=>{r.forEach(id=>pos[id]={x,y:y[id]-lo+top});
+      // steeper links get a wider gap, so they don't bunch into one upright line
+      const rise=Math.max(0,...r.flatMap(id=>dn[id].map(k=>Math.abs(y[k]-y[id]))));x+=W;wide=Math.max(wide,x);x+=Math.min(170,54+rise*.28)});
+    top+=hi-lo+46}
+  // Tasks with no links go in rows underneath.
+  const per=Math.max(4,Math.floor((wide-P+30)/(W+30)));
+  alone.forEach((id,i)=>{pos[id]={x:P+i%per*(W+30),y:top+Math.floor(i/per)*(H+20)+H/2}});
+  if(alone.length){top+=Math.ceil(alone.length/per)*(H+20)+26;wide=Math.max(wide,P+Math.min(per,alone.length)*(W+30)-30)}
+  const order=Array.from({length:n},()=>[]);seq.forEach(t=>order[lev[t.id]].push(t.id));
+  order.forEach(r=>r.sort((a,b)=>pos[a].y-pos[b].y||pos[a].x-pos[b].x));
+  return{routes,extra,pos,order,w:wide+P+12,h:top-46+P}}
+function crossings(L,dn,ix){let c=0;
+  for(const r of L){const seen=[];for(const id of r){const t=dn[id].map(k=>ix[k]);for(const v of t)for(let i=v+1;i<seen.length;i++)c+=seen[i]||0;for(const v of t)seen[v]=(seen[v]||0)+1}}
+  return c}
+function untangle(L,up,dn){ // reorders each column to cross as few links as possible, from several starting points
+  const ix={},size=L.reduce((s,r)=>s+r.length,0),index=r=>r.forEach((id,i)=>ix[id]=i);let best=null,low=Infinity;
+  const mid=a=>{const v=a.map(x=>ix[x]).sort((p,q)=>p-q),m=v.length>>1;return v.length%2?v[m]:(v[m-1]+v[m])/2},mean=a=>a.reduce((s,x)=>s+ix[x],0)/a.length;
+  const swapGain=(a,b,nb)=>{let g=0;for(const p of nb[a])for(const q of nb[b])g+=Math.sign(ix[p]-ix[q]);return g}; // above 0 when b is better first
+  const starts=size>160?1:4,sweeps=size>160?10:24;
+  for(let s=0;s<starts&&low;s++){
+    // start by walking the graph, so neighbours begin near each other
+    const rows=L.map(()=>[]),at={},seen=new Set();L.forEach((r,l)=>r.forEach(id=>at[id]=l));
+    const walk=root=>{const st=[root];while(st.length){const id=st.pop();if(seen.has(id))continue;seen.add(id);rows[at[id]].push(id);const nb=s%2?[...up[id],...dn[id]]:[...dn[id],...up[id]];st.push(...(s>1?nb.reverse():nb))}};
+    (s%2?[...L].reverse():L).forEach(r=>r.forEach(walk));rows.forEach(index);
+    for(let k=0;k<=sweeps&&low;k++){
+      const c=crossings(rows,dn,ix);if(c<low){low=c;best=rows.map(r=>[...r])}
+      const down=k%2===0,nb=down?up:dn,f=k%4<2?mid:mean;
+      for(const r of down?rows:[...rows].reverse()){const v={};r.forEach(id=>v[id]=nb[id].length?f(nb[id]):ix[id]);r.sort((a,b)=>v[a]-v[b]||(k%8<4?ix[a]-ix[b]:ix[b]-ix[a]));index(r)}
+      for(let go=true,t=0;go&&t<8;t++){go=false;for(const r of rows)for(let i=1;i<r.length;i++){const a=r[i-1],b=r[i];if(swapGain(a,b,up)+swapGain(a,b,dn)>0){r[i-1]=b;r[i]=a;ix[b]=i-1;ix[a]=i;go=true}}}}
+    const c=crossings(rows,dn,ix);if(c<low){low=c;best=rows.map(r=>[...r])}}
+  return best}
+function settle(L,up,dn){ // heights: as straight as possible, keeping each column's order and spacing
+  const y={},pass=id=>id[0]==='~',gap=(a,b)=>pass(a)&&pass(b)?22:pass(a)||pass(b)?H/2+20:H+22;
   L.forEach(r=>{let c=0;r.forEach((id,i)=>{if(i)c+=gap(r[i-1],id);y[id]=c});r.forEach(id=>y[id]-=c/2)});
-  for(let s=0;s<10;s++)for(const r of s%2?[...L].reverse():L){
-    const want=r.map(id=>{const nb=[...up[id],...dn[id]];return nb.length?mean(nb,y):y[id]}),got=[];
-    r.forEach((id,i)=>got.push(i?Math.max(want[i],got[i-1]+gap(r[i-1],id)):want[i]));
-    const off=want.reduce((t,w,i)=>t+w-got[i],0)/r.length;r.forEach((id,i)=>y[id]=got[i]+off)}
-  const all=Object.keys(y),lo=Math.min(...all.map(i=>y[i]-h(i)/2)),hi=Math.max(...all.map(i=>y[i]+h(i)/2));
-  pos={};L.forEach((r,l)=>r.forEach(id=>pos[id]={x:P+l*(W+GX),y:y[id]-lo+P}));
-  order=L.map(r=>r.filter(id=>id[0]!=='~'));
-  return{routes,w:P*2+n*(W+GX)-GX+12,h:hi-lo+P*2}}
+  const pull=(a,b)=>pass(a)&&pass(b)?8:pass(a)||pass(b)?3:1;
+  for(let s=0;s<40;s++)for(const r of s%2?[...L].reverse():L){
+    const blocks=[];let c=0; // tasks that would collide merge into a block and move together
+    r.forEach((id,i)=>{if(i)c+=gap(r[i-1],id);let w=0,t=0;
+      for(const[nb,k]of[[up,s<24&&s%2?0:1],[dn,s<24&&!(s%2)?0:1]])for(const x of nb[id]){const p=pull(id,x)*k;w+=p;t+=p*y[x]}
+      if(!w){w=.01;t=w*y[id]}
+      let b={w,t:t-w*c,ids:[[id,c]]};
+      while(blocks.length&&blocks.at(-1).t/blocks.at(-1).w>=b.t/b.w){const q=blocks.pop();b={w:q.w+b.w,t:q.t+b.t,ids:[...q.ids,...b.ids]}}
+      blocks.push(b)});
+    for(const b of blocks)for(const[id,o]of b.ids)y[id]=b.t/b.w+o}
+  return y}
 
 /* ---- changes ---- */
 function mark(){undo.push(JSON.stringify(tasks));if(undo.length>200)undo.shift();redo=[]}
@@ -276,11 +329,13 @@ function family(id){const s=new Set([id]);const go=(x,f)=>f(x).forEach(k=>{if(!s
 function size(){const w=+stage.dataset.w,h=+stage.dataset.h;$('wrap').style.cssText=`width:${w*zoom}px;height:${h*zoom}px`;stage.style.cssText=`width:${w}px;height:${h}px;transform:scale(${zoom})`}
 function render(){
   if(sel&&!get(sel))sel=null;
-  const g=tasks.length?layout():{routes:[],w:0,h:0};if(!tasks.length){order=[];pos={}}
+  const g=tasks.length?layout():{routes:[],extra:[],w:0,h:0};if(!tasks.length){order=[];pos={}}
   const num={};order.flat().forEach((id,i)=>num[id]=i+1);
   const fam=sel&&!editing?family(sel):null,cls=t=>(t.done?' done':isReady(t)?' ready':'')+(t.id===sel?' sel':'');
   stage.dataset.w=g.w;stage.dataset.h=g.h;
-  stage.innerHTML='<svg>'+g.routes.map(r=>{const d=curve(r);return `<path class="e${get(r.a).done?' met':''}${r.a===sel||r.b===sel?' on':''}${edge&&edge[0]===r.a&&edge[1]===r.b?' pick':''}" d="${d}"/><path class="hit" data-a="${esc(r.a)}" data-b="${esc(r.b)}" d="${d}"/>`}).join('')+'<path id="wire"/></svg>'
+  const at=r=>r.a===sel||r.b===sel||!!edge&&edge[0]===r.a&&edge[1]===r.b;
+  const lines=[...g.routes,...g.extra.filter(at).map(r=>({...r,via:[],extra:true}))].sort((a,b)=>at(a)-at(b)); // highlighted lines on top
+  stage.innerHTML='<svg>'+lines.map(r=>{const d=curve(r);return `<path class="e${r.extra?' extra':''}${get(r.a).done?' met':''}${r.a===sel||r.b===sel?' on':fam&&!(fam.has(r.a)&&fam.has(r.b))?' dim':''}${edge&&edge[0]===r.a&&edge[1]===r.b?' pick':''}" d="${d}"/><path class="hit" data-a="${esc(r.a)}" data-b="${esc(r.b)}" d="${d}"/>`}).join('')+'<path id="wire"/></svg>'
     +tasks.map(t=>`<div class="n${cls(t)}${fam&&!fam.has(t.id)?' far':''}" data-id="${esc(t.id)}" style="left:${pos[t.id].x}px;top:${pos[t.id].y-H/2}px">${editing===t.id?`<input id="ed" aria-label="Task name" value="${esc(t.name)}">`:`<i>${num[t.id]}</i><span>${esc(t.name)}</span><button class="h" tabindex="-1" aria-label="Link from ${esc(t.name)}">+</button>`}</div>`).join('');
   size();
   $('blank').hidden=!!tasks.length;
@@ -291,7 +346,7 @@ function render(){
   $('sum').textContent=tasks.length?`${dn} of ${tasks.length} done, ${rd} ready now`:'Your sorted list appears here.';
   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('clear').disabled=$('copy').disabled=!tasks.length;
   $('clear').textContent=sample?'Clear sample':'Clear all';
-  $('ctx').innerHTML=edge?`<button data-do="del">Remove link<kbd>Del</kbd></button>`:sel?`<button data-do="next">Add next<kbd>Tab</kbd></button><button data-do="sib">Add beside<kbd>Enter</kbd></button><button data-do="done">${get(sel).done?'Not done':'Done'}<kbd>Space</kbd></button><button data-do="ren">Rename<kbd>F2</kbd></button><button data-do="del">Delete<kbd>Del</kbd></button>`:'<span>Drag + from one task to another to link them. Click a task or link to change it.</span>';
+  $('ctx').innerHTML=edge?`<button data-do="del">Remove link<kbd>Del</kbd></button>`:sel?`<button data-do="next">Add next<kbd>Tab</kbd></button><button data-do="sib">Add beside<kbd>Enter</kbd></button><button data-do="done">${get(sel).done?'Not done':'Done'}<kbd>Space</kbd></button><button data-do="ren">Rename<kbd>F2</kbd></button><button data-do="del">Delete<kbd>Del</kbd></button>`:`<span>Drag + from one task to another to link them. Click a task or link to change it.${g.extra.length?` ${g.extra.length} link${g.extra.length===1?' that a longer path already covers is':'s that longer paths already cover are'} hidden until you click a task at either end.`:''}</span>`;
   status();
   if(editing){const e=$('ed');e.focus({preventScroll:true});e.select();e.onblur=()=>commit(true);reveal(editing)}}
 function reveal(id){const p=pos[id];if(!p)return;const r=[p.x*zoom-30,(p.y-H/2)*zoom-30,(p.x+W)*zoom+40,(p.y+H/2)*zoom+30];
@@ -342,7 +397,7 @@ view.addEventListener('keydown',e=>{if(e.target!==view||e.ctrlKey||e.metaKey||e.
   else if(k==='Enter'){e.preventDefault();acts.sib()}
   else if(k===' '){e.preventDefault();acts.done()}
   else if(k==='F2'){e.preventDefault();acts.ren()}
-  else if(k.startsWith('Arrow')){e.preventDefault();const l=order.findIndex(r=>r.includes(sel)),r=order[l],i=r.indexOf(sel);
+  else if(k.startsWith('Arrow')){e.preventDefault();const r=tasks.map(t=>t.id).filter(id=>Math.abs(pos[id].x-pos[sel].x)<W/2).sort((a,b)=>pos[a].y-pos[b].y),i=r.indexOf(sel);
     const near=c=>c&&[...c].sort((a,b)=>Math.abs(pos[a].y-pos[sel].y)-Math.abs(pos[b].y-pos[sel].y))[0];
     const t=k==='ArrowUp'?r[i-1]:k==='ArrowDown'?r[i+1]:k==='ArrowLeft'?near(get(sel).after.length?get(sel).after:null):near(kids(sel).length?kids(sel):null);
     if(t){sel=t;render();reveal(t)}}});
